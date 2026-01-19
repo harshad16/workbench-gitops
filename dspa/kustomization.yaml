@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# =============================================================================
+# DSPA Kustomization - Apply this FIRST
+# Contains: namespace, s3-secret, dspa
+# =============================================================================
+
+namespace: pipeline  # <- Change this to deploy to a different namespace
+
+resources:
+  - namespace.yaml
+  - s3-secret.yaml
+  - dspa.yaml
+
+# Replacements to set namespace name
+replacements:
+  # Namespace name - derive from kustomization namespace field
+  - source:
+      kind: DataSciencePipelinesApplication
+      name: dspa
+      fieldPath: metadata.namespace
+    targets:
+      - select:
+          kind: Namespace
+        fieldPaths:
+          - metadata.name
+

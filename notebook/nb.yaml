@@ -1,0 +1,88 @@
+apiVersion: kubeflow.org/v1
+kind: Notebook
+metadata:
+  annotations:
+    notebooks.opendatahub.io/inject-oauth: 'true'
+    openshift.io/description: ''
+    openshift.io/display-name: workbench
+    opendatahub.io/connections: ''
+    notebooks.opendatahub.io/inject-auth: 'true'
+    opendatahub.io/workbench-image-namespace: ''
+  name: workbench
+  labels:
+    app: workbench
+    opendatahub.io/odh-managed: 'true'
+spec:
+  template:
+    spec:
+      containers:
+        - resources:
+            limits:
+              cpu: '2'
+              memory: 4Gi
+            requests:
+              cpu: '2'
+              memory: 4Gi
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /notebook/NAMESPACE/WORKBENCH_NAME/api
+              port: notebook-port
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            successThreshold: 1
+            timeoutSeconds: 1
+          name: workbench
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /notebook/NAMESPACE/WORKBENCH_NAME/api
+              port: notebook-port
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            successThreshold: 1
+            timeoutSeconds: 1
+          env:
+            - name: NOTEBOOK_ARGS
+              value: |-
+                --ServerApp.port=8888
+                                  --ServerApp.token=''
+                                  --ServerApp.password=''
+                                  --ServerApp.base_url=/notebook/NAMESPACE/WORKBENCH_NAME
+                                  --ServerApp.quit_button=False
+            - name: JUPYTER_IMAGE
+              value: 'registry.redhat.io/rhoai/odh-workbench-jupyter-datascience-cpu-py312-rhel9@sha256:fd0b54d53c79ca9adafa15fb4e61e6673f1b8bc8e449e16483a9a848ec8b4ed1'
+            - name: PIP_CERT
+              value: /etc/pki/tls/custom-certs/ca-bundle.crt
+            - name: REQUESTS_CA_BUNDLE
+              value: /etc/pki/tls/custom-certs/ca-bundle.crt
+            - name: SSL_CERT_FILE
+              value: /etc/pki/tls/custom-certs/ca-bundle.crt
+            - name: PIPELINES_SSL_SA_CERTS
+              value: /etc/pki/tls/custom-certs/ca-bundle.crt
+            - name: KF_PIPELINES_SSL_SA_CERTS
+              value: /etc/pki/tls/custom-certs/ca-bundle.crt
+            - name: GIT_SSL_CAINFO
+              value: /etc/pki/tls/custom-certs/ca-bundle.crt
+          ports:
+            - containerPort: 8888
+              name: notebook-port
+              protocol: TCP
+          imagePullPolicy: Always
+          volumeMounts:
+            - mountPath: /opt/app-root/src/
+              name: workbench-storage
+            - mountPath: /dev/shm
+              name: shm
+          image: 'registry.redhat.io/rhoai/odh-workbench-jupyter-datascience-cpu-py312-rhel9@sha256:fd0b54d53c79ca9adafa15fb4e61e6673f1b8bc8e449e16483a9a848ec8b4ed1'
+          workingDir: /opt/app-root/src
+      serviceAccountName: workbench
+      volumes:
+        - name: workbench-storage
+          persistentVolumeClaim:
+            claimName: workbench-storage
+        - emptyDir:
+            medium: Memory
+          name: shm

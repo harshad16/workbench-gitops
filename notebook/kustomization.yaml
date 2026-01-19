@@ -1,0 +1,149 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# =============================================================================
+# Notebook Kustomization - Apply this SECOND (after DSPA is ready)
+# Contains: namespace, storage, notebook
+# =============================================================================
+
+namespace: pipeline  # <- Change this to deploy to a different namespace
+
+resources:
+  - storage.yaml
+  - nb.yaml
+
+# Workbench name configuration
+configMapGenerator:
+  - name: workbench-config
+    literals:
+      - WORKBENCH_NAME=demo  # <- Change this to set a different workbench name
+    options:
+      disableNameSuffixHash: true
+
+# Replacements to propagate workbench name to all resources
+replacements:
+  # Namespace name - derive from kustomization namespace field
+  - source:
+      kind: Notebook
+      name: workbench
+      fieldPath: metadata.namespace
+    targets:
+      - select:
+          kind: Namespace
+        fieldPaths:
+          - metadata.name
+
+  # Notebook metadata.name and related fields
+  - source:
+      kind: ConfigMap
+      name: workbench-config
+      fieldPath: data.WORKBENCH_NAME
+    targets:
+      - select:
+          kind: Notebook
+        fieldPaths:
+          - metadata.name
+          - metadata.labels.app
+          - metadata.annotations.[openshift.io/display-name]
+          - spec.template.spec.containers.0.name
+          - spec.template.spec.serviceAccountName
+
+  # Storage PVC name (workbench-name + "-storage")
+  - source:
+      kind: ConfigMap
+      name: workbench-config
+      fieldPath: data.WORKBENCH_NAME
+    targets:
+      - select:
+          kind: PersistentVolumeClaim
+        fieldPaths:
+          - metadata.name
+        options:
+          delimiter: "-"
+          index: 0
+
+  # Volume name and references in Notebook (with -storage suffix)
+  - source:
+      kind: ConfigMap
+      name: workbench-config
+      fieldPath: data.WORKBENCH_NAME
+    targets:
+      - select:
+          kind: Notebook
+        fieldPaths:
+          - spec.template.spec.volumes.0.name
+          - spec.template.spec.volumes.0.persistentVolumeClaim.claimName
+          - spec.template.spec.containers.0.volumeMounts.0.name
+        options:
+          delimiter: "-"
+          index: 0
+
+  # Probe paths - replace workbench name (index 3: /notebook/ns/NAME/api)
+  - source:
+      kind: ConfigMap
+      name: workbench-config
+      fieldPath: data.WORKBENCH_NAME
+    targets:
+      - select:
+          kind: Notebook
+        fieldPaths:
+          - spec.template.spec.containers.0.readinessProbe.httpGet.path
+          - spec.template.spec.containers.0.livenessProbe.httpGet.path
+        options:
+          delimiter: "/"
+          index: 3
+
+  # Probe paths - replace namespace (index 2: /notebook/NS/name/api)
+  - source:
+      kind: Notebook
+      name: workbench
+      fieldPath: metadata.namespace
+    targets:
+      - select:
+          kind: Notebook
+        fieldPaths:
+          - spec.template.spec.containers.0.readinessProbe.httpGet.path
+          - spec.template.spec.containers.0.livenessProbe.httpGet.path
+        options:
+          delimiter: "/"
+          index: 2
+
+  # NOTEBOOK_ARGS - replace namespace (index 2 in the /notebook/NS/WB path)
+  - source:
+      kind: Notebook
+      name: workbench
+      fieldPath: metadata.namespace
+    targets:
+      - select:
+          kind: Notebook
+        fieldPaths:
+          - spec.template.spec.containers.0.env.0.value
+        options:
+          delimiter: "/"
+          index: 2
+
+  # NOTEBOOK_ARGS - replace workbench name (index 3 in the /notebook/NS/WB path)
+  - source:
+      kind: ConfigMap
+      name: workbench-config
+      fieldPath: data.WORKBENCH_NAME
+    targets:
+      - select:
+          kind: Notebook
+        fieldPaths:
+          - spec.template.spec.containers.0.env.0.value
+        options:
+          delimiter: "/"
+          index: 3
+
+# =============================================================================
+# NOTEBOOK_ARGS patch - placeholders get replaced via replacements above
+# =============================================================================
+patches:
+  - target:
+      kind: Notebook
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: "--ServerApp.port=8888 --ServerApp.token='' --ServerApp.password='' --ServerApp.base_url=/notebook/NAMESPACE/WORKBENCH_NAME/ --ServerApp.quit_button=False"
+
